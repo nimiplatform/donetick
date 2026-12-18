@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -226,12 +228,16 @@ func main() {
 		// MCP server
 		fx.Provide(mcp.NewHandler),
 
+		// Nimi Desktop local household session handler
+		fx.Provide(newNimiLocalHandler),
+
 		// fx.Invoke(RunApp),
 		fx.Invoke(
 			chore.Routes,
 			calendar.Routes,
 			chore.APIs,
 			user.Routes,
+			registerNimiLocalRoutes,
 			circle.Routes,
 			device.Routes,
 			bridge.Routes,
@@ -278,8 +284,17 @@ func newServer(lc fx.Lifecycle, cfg *config.Config, db *gorm.DB, notifier *notif
 
 	r := gin.New()
 
+	if hostKey := os.Getenv("DONETICK_NIMI_HOST_KEY"); hostKey != "" {
+		r.Use(nimiHostKeyMiddleware(hostKey))
+	}
+
+	listenAddr := fmt.Sprintf(":%d", cfg.Server.Port)
+	if envAddr := os.Getenv("DONETICK_NIMI_LISTEN_ADDR"); envAddr != "" {
+		listenAddr = envAddr
+	}
+
 	srv := &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Server.Port),
+		Addr:         listenAddr,
 		Handler:      r,
 		ReadTimeout:  cfg.Server.ReadTimeout,
 		WriteTimeout: cfg.Server.WriteTimeout,
@@ -338,8 +353,20 @@ func newServer(lc fx.Lifecycle, cfg *config.Config, db *gorm.DB, notifier *notif
 				log.Printf("Failed to start real-time service: %v", err)
 			}
 
+			ln, err := net.Listen("tcp", listenAddr)
+			if err != nil {
+				return fmt.Errorf("listen %s: %w", listenAddr, err)
+			}
+
+			if os.Getenv("DONETICK_NIMI_READY_STDOUT") == "1" {
+				if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok {
+					fmt.Fprintf(os.Stdout, "\n%s{\"ready\":%d}\n", nimiReadyPrefix, tcpAddr.Port)
+					_ = os.Stdout.Sync()
+				}
+			}
+
 			go func() {
-				if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 					log.Fatalf("listen: %s\n", err)
 				}
 			}()

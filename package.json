@@ -1,0 +1,54 @@
+{
+  "name": "donetick",
+  "version": "0.1.91",
+  "private": true,
+  "type": "module",
+  "description": "Local-first household recurring chores, fair family rotation, and maintenance scheduler with an embedded pure-Go SQLite backend and Nimi AI Chore & Maintenance Planner",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nimiplatform/donetick.git"
+  },
+  "author": "Donetick contributors; Nimi adaptation contributors",
+  "license": "AGPL-3.0",
+  "bugs": {
+    "url": "https://github.com/nimiplatform/donetick/issues"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.24.0 <25.0.0"
+  },
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "nimi-app dev --shell electron",
+    "dev:shell": "nimi-app dev",
+    "dev:electron": "nimi-app dev --shell electron",
+    "dev:renderer": "node web/node_modules/vite/bin/vite.js web --mode selfhosted --host 127.0.0.1 --port 4434 --strictPort",
+    "build": "node scripts/build-renderer.mjs",
+    "build:backend": "node scripts/build-go-backend.mjs",
+    "build:electron": "tsc -p tsconfig.electron.json && node scripts/bundle-electron-preload.mjs && node scripts/build-go-backend.mjs",
+    "build:electron:production": "node scripts/clean-electron-production.mjs && corepack pnpm run build && corepack pnpm run build:electron && node scripts/package-electron-production.mjs",
+    "test:app": "vitest run --config vitest.config.ts",
+    "check": "nimi-app check",
+    "sync": "nimi-app sync",
+    "pack": "nimi-app pack",
+    "postinstall": "install-electron --no"
+  },
+  "dependencies": {
+    "@nimiplatform/app-shell": "^0.26.0",
+    "@nimiplatform/kit": "^0.26.0",
+    "@nimiplatform/sdk": "^0.26.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "0.7.1",
+    "@types/node": "^24.19.2",
+    "electron": "45.7.0",
+    "esbuild": "^0.28.2",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.2",
+    "vite": "^8.3.7",
+    "vitest": "^4.1.12",
+    "yaml": "^2.9.1"
+  }
+}

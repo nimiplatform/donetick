@@ -1,5 +1,7 @@
 
-# <img src="assets/icon.png" alt="drawing" width="45"/>Donetick 
+# <img src="assets/icon.png" alt="drawing" width="45"/>Donetick
+
+> **Nimi Desktop Adaptation**: Adapted for Nimi Desktop (`native` Electron + embedded pure-Go SQLite companion) from upstream [`donetick/donetick`](https://github.com/donetick/donetick) (baseline commit `86cbe4a90cae51f3220599bfc9201848ca5cdf51`) and [`donetick/frontend`](https://github.com/donetick/frontend) (baseline commit `c485c2d0a13c8e6149861c8249dd845ff5e58b82`), preserving the AGPL-3.0 license. See [NIMI_APP.md](NIMI_APP.md) / [NIMI_APP.zh.md](NIMI_APP.zh.md) for user-facing Nimi Desktop documentation.
 
 
 

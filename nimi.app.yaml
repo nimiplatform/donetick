@@ -1,0 +1,78 @@
+schema_version: 2
+manifest_role: submitted-input
+profile: standalone
+app_id: io.github.nimiplatform.donetick
+public_slug: donetick
+carriers:
+  - native
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: Donetick
+    summary: Local-first household recurring chores, fair family rotation, and home maintenance scheduler with an embedded pure-Go SQLite backend and an on-demand Nimi AI Chore & Maintenance Planner.
+  zh:
+    display_name: Donetick 家庭家务与维护排程
+    summary: 本地优先的家庭周期家务、公平轮班与居家维护排程应用，内置纯 Go 与 SQLite 引擎，并按需提供 Nimi AI 家务与维护规划助手。
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: planner
+    capability_contract: text.generate
+    label: AI Chore & Maintenance Planner
+    description: Parses plain-language chore requests into recurring Donetick tasks with fair rotation and priority, and summarizes weekly household workload balance.
+    required: true
+storage_policy:
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: Electron userData within the Nimi host profile (donetick-data/donetick.db)
+      purpose: Local SQLite household chores, recurring schedules, completion history, fair rotation progress, labels, projects, things, and member profiles
+      expected_size_band: A few MB to tens of MB depending on completion history
+    - path_pattern: Electron userData within the Nimi host profile (donetick-data/storage/)
+      purpose: Local chore photo attachments and profile images
+      expected_size_band: A few MB to hundreds of MB depending on attached photos
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4434
+    host_source_directory: src-electron
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/donetick-nimi-shell-win32-x64
+      runtime_entry: payload/donetick-nimi-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/donetick-nimi-shell-darwin-arm64
+      runtime_entry: payload/donetick-nimi-shell.app/Contents/MacOS/donetick-nimi-shell
+      build_command: pnpm run build:electron:production
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: in-app-only
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: not-applicable
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []
+metadata:
+  icon: assets/icon.png
+  author: Donetick contributors; Nimi adaptation contributors
+  homepage_url: https://github.com/nimiplatform/donetick
+  support_url: https://github.com/nimiplatform/donetick/issues

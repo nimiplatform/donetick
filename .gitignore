@@ -3,3 +3,14 @@ donetick.db
 *.exe
 config/prod.yaml
 config/selfhosted.yaml
+
+# Nimi Desktop / Node / Electron artifacts
+node_modules/
+web/node_modules/
+dist/
+dist-electron/
+dist-electron-package/
+web/dist/
+**/.vite/
+.nimi/local/
+*.nimiapp
