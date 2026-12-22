@@ -5,6 +5,7 @@ import {
   buildChoreDraftMessages,
   buildCreateChorePayload,
   buildWeeklyPlanMessages,
+  commitAcceptedChoreDraft,
   parseChoreDraftFromOutput,
   runChorePlannerStream,
   type HouseholdContextSnapshot,
@@ -287,5 +288,86 @@ describe('Donetick AI Chore & Maintenance Planner adapter', () => {
     expect(draft?.assignStrategy).toBe('least_completed');
     expect(draft?.priority).toBe(2);
     expect(draft?.labelIds).toEqual([10]);
+  });
+
+  it('enforces confirm-only AI boundary: generation never mutates tasks and only explicit acceptance invokes createChore', async () => {
+    const createChoreSpy = vi.fn().mockResolvedValue({ res: 42 });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const snapshotBefore = structuredClone(SAMPLE_HOUSEHOLD);
+    const scopeAbort = new AbortController();
+
+    const fakeStream = {
+      cancel: vi.fn(),
+      async *[Symbol.asyncIterator]() {
+        yield {
+          type: 'delta' as const,
+          text: [
+            'Suggested recurring chore draft.',
+            '```json',
+            JSON.stringify({
+              name: 'Clean dryer lint trap',
+              frequencyType: 'weekly',
+              frequency: 1,
+              assignStrategy: 'round_robin',
+              priority: 2,
+              nextDueDate: '2026-12-21',
+              assigneeIds: [1, 2],
+              labelNames: ['Home Maintenance'],
+            }),
+            '```',
+          ].join('\n'),
+        };
+        yield { type: 'completed' as const };
+      },
+    };
+
+    const streamResult = await runChorePlannerStream({
+      mode: 'draft',
+      promptText: 'Clean dryer lint trap every week, rotate fairly',
+      householdContext: SAMPLE_HOUSEHOLD,
+      requireRuntime: vi.fn().mockResolvedValue({
+        ok: true,
+        scope: {
+          signal: scopeAbort.signal,
+          client: {
+            ai: {
+              text: {
+                streamTurn: vi.fn().mockResolvedValue(fakeStream),
+              },
+            },
+          },
+        },
+      }) as never,
+    });
+
+    // AI generation MUST strictly produce a preview draft and NEVER create or mutate chores.
+    expect(streamResult.status).toBe('completed');
+    expect(createChoreSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(SAMPLE_HOUSEHOLD).toEqual(snapshotBefore);
+
+    if (streamResult.status !== 'completed') return;
+    expect(streamResult.draft).not.toBeNull();
+
+    // Empty / discarded drafts cannot be committed.
+    await expect(commitAcceptedChoreDraft(null, SAMPLE_HOUSEHOLD, createChoreSpy)).rejects.toThrow(
+      'Cannot save an empty chore draft.',
+    );
+    await expect(
+      commitAcceptedChoreDraft({ ...streamResult.draft!, name: '   ' }, SAMPLE_HOUSEHOLD, createChoreSpy),
+    ).rejects.toThrow('Cannot save an empty chore draft.');
+    expect(createChoreSpy).not.toHaveBeenCalled();
+
+    // Only explicit user acceptance commits the reviewed draft payload.
+    const editedDraft = {
+      ...streamResult.draft!,
+      name: 'Clean dryer lint trap & vent',
+    };
+    const committed = await commitAcceptedChoreDraft(editedDraft, SAMPLE_HOUSEHOLD, createChoreSpy);
+    expect(createChoreSpy).toHaveBeenCalledTimes(1);
+    expect(committed.payload.name).toBe('Clean dryer lint trap & vent');
+    expect(committed.payload.frequencyType).toBe('weekly');
+    expect(committed.payload.assignStrategy).toBe('round_robin');
+    expect(committed.response).toEqual({ res: 42 });
   });
 });

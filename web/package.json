@@ -43,8 +43,8 @@
     "bump:patch": "node bump-version.js patch"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.26.0",
-    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/sdk": "^0.27.0",
     "@capacitor-community/in-app-review": "^8.0.0",
     "@capacitor-community/speech-recognition": "^7.0.1",
     "@capacitor-community/sqlite": "^8.0.0",
@@ -124,7 +124,7 @@
     "vite-plugin-pwa": "^0.20.0"
   },
   "devDependencies": {
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.0",
     "@capacitor/assets": "^3.0.5",
     "@capacitor/cli": "^8.0.0",
     "@tanstack/eslint-plugin-query": "^5.14.6",

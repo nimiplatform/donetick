@@ -37,13 +37,14 @@ import { useCircleMembers, useUserProfile } from '../queries/UserQueries'
 import { useNotification } from '../service/NotificationProvider'
 import { GetLabels } from '../utils/Fetcher'
 import {
-  buildCreateChorePayload,
+  commitAcceptedChoreDraft,
   formatAssignStrategyLabel,
   formatPriorityLabel,
   formatRecurrenceLabel,
   PLANNER_SLOT_ID,
   runChorePlannerStream,
 } from './planner'
+import { subscribeToNimiShellLifecycle } from './shell-lifecycle'
 
 const DRAFT_EXAMPLES = [
   'Replace water filter every 90 days, rotate fairly between household members, high priority',
@@ -67,7 +68,11 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
     queryFn: async () => {
       try {
         const data = await GetLabels()
-        return Array.isArray(data?.res) ? data.res : Array.isArray(data) ? data : []
+        return Array.isArray(data?.res)
+          ? data.res
+          : Array.isArray(data)
+            ? data
+            : []
       } catch {
         return []
       }
@@ -95,6 +100,29 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
     }
   }, [open])
 
+  useEffect(() => {
+    return subscribeToNimiShellLifecycle({
+      onCancelActiveAi: () => {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort()
+          abortControllerRef.current = null
+          setStreaming(false)
+        }
+      },
+      onClearPrivateAiState: () => {
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort()
+          abortControllerRef.current = null
+          setStreaming(false)
+        }
+        setStreamText('')
+        setDraft(null)
+        setErrorMessage('')
+        setSavedNotice('')
+      },
+    })
+  }, [])
+
   const householdContext = useMemo(() => {
     const now = new Date()
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
@@ -106,7 +134,10 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
     const members = Array.isArray(membersData?.res)
       ? membersData.res.map(member => ({
           userId: member.userId ?? member.id,
-          displayName: member.displayName || member.username || `Member #${member.userId ?? member.id}`,
+          displayName:
+            member.displayName ||
+            member.username ||
+            `Member #${member.userId ?? member.id}`,
           username: member.username,
           role: member.role,
         }))
@@ -114,7 +145,8 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
         ? [
             {
               userId: userProfile.id,
-              displayName: userProfile.displayName || userProfile.username || 'Home',
+              displayName:
+                userProfile.displayName || userProfile.username || 'Home',
               username: userProfile.username,
             },
           ]
@@ -173,13 +205,12 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
   const handleGenerate = async () => {
     if (streaming) return
     const effectivePrompt =
-      prompt.trim() ||
-      (mode === 'plan'
-        ? PLAN_EXAMPLES[0]
-        : '')
+      prompt.trim() || (mode === 'plan' ? PLAN_EXAMPLES[0] : '')
 
     if (mode === 'draft' && !effectivePrompt) {
-      setErrorMessage('Describe the chore or maintenance schedule you want to add.')
+      setErrorMessage(
+        'Describe the chore or maintenance schedule you want to add.',
+      )
       return
     }
 
@@ -238,16 +269,21 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
     setSavedNotice('')
 
     try {
-      const payload = buildCreateChorePayload(draft, householdContext)
-      await createChoreMutation.mutateAsync(payload)
+      const { payload } = await commitAcceptedChoreDraft(
+        draft,
+        householdContext,
+        nextPayload => createChoreMutation.mutateAsync(nextPayload),
+      )
       await queryClient.invalidateQueries({ queryKey: ['chores'] })
+      setDraft(null)
       setSavedNotice(`Added "${payload.name}" to your household chores.`)
       showSuccess({
         title: 'Chore added',
         message: `"${payload.name}" was saved to Donetick.`,
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save chore.'
+      const message =
+        error instanceof Error ? error.message : 'Failed to save chore.'
       setErrorMessage(message)
       showError({
         title: 'Could not add chore',
@@ -256,6 +292,12 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleDiscardDraft = () => {
+    if (saving) return
+    setDraft(null)
+    setErrorMessage('')
   }
 
   const memberNameById = useMemo(() => {
@@ -335,7 +377,12 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
               ? 'Describe a recurring chore or home maintenance schedule. Review the structured draft before saving.'
               : `Grounded in ${householdContext.chores.length} active chore(s) across ${householdContext.members.length} household member(s).`}
           </Typography>
-          <Stack direction='row' spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', mb: 1.25 }}>
+          <Stack
+            direction='row'
+            spacing={0.75}
+            useFlexGap
+            sx={{ flexWrap: 'wrap', mb: 1.25 }}
+          >
             {examples.map(example => (
               <Chip
                 key={example}
@@ -373,7 +420,14 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
           />
         </Box>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+          }}
+        >
           <Typography level='body-xs' textColor='text.tertiary'>
             AI suggestions are drafts for your review before saving to SQLite.
           </Typography>
@@ -441,12 +495,30 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
           <Sheet
             variant='outlined'
             data-testid='nimi-donetick-draft-preview'
-            sx={{ p: 2, borderRadius: 'md', display: 'flex', flexDirection: 'column', gap: 1.5 }}
+            sx={{
+              p: 2,
+              borderRadius: 'md',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1.5,
+            }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+              }}
+            >
               <Typography level='title-sm'>Structured Chore Draft</Typography>
               <Stack direction='row' spacing={0.75}>
-                <Chip size='sm' variant='soft' color='primary' startDecorator={<EventRepeat />}>
+                <Chip
+                  size='sm'
+                  variant='soft'
+                  color='primary'
+                  startDecorator={<EventRepeat />}
+                >
                   {formatRecurrenceLabel(draft)}
                 </Chip>
                 <Chip size='sm' variant='soft' color='neutral'>
@@ -460,7 +532,9 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
               <Input
                 value={draft.name}
                 onChange={event =>
-                  setDraft(prev => (prev ? { ...prev, name: event.target.value } : prev))
+                  setDraft(prev =>
+                    prev ? { ...prev, name: event.target.value } : prev,
+                  )
                 }
               />
             </FormControl>
@@ -472,15 +546,29 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
                   value={draft.assignStrategy}
                   onChange={(_event, value) => {
                     if (!value) return
-                    setDraft(prev => (prev ? { ...prev, assignStrategy: value } : prev))
+                    setDraft(prev =>
+                      prev ? { ...prev, assignStrategy: value } : prev,
+                    )
                   }}
                 >
-                  <Option value='round_robin'>{formatAssignStrategyLabel('round_robin')}</Option>
-                  <Option value='least_completed'>{formatAssignStrategyLabel('least_completed')}</Option>
-                  <Option value='least_assigned'>{formatAssignStrategyLabel('least_assigned')}</Option>
-                  <Option value='random_except_last_assigned'>{formatAssignStrategyLabel('random_except_last_assigned')}</Option>
-                  <Option value='keep_last_assigned'>{formatAssignStrategyLabel('keep_last_assigned')}</Option>
-                  <Option value='no_assignee'>{formatAssignStrategyLabel('no_assignee')}</Option>
+                  <Option value='round_robin'>
+                    {formatAssignStrategyLabel('round_robin')}
+                  </Option>
+                  <Option value='least_completed'>
+                    {formatAssignStrategyLabel('least_completed')}
+                  </Option>
+                  <Option value='least_assigned'>
+                    {formatAssignStrategyLabel('least_assigned')}
+                  </Option>
+                  <Option value='random_except_last_assigned'>
+                    {formatAssignStrategyLabel('random_except_last_assigned')}
+                  </Option>
+                  <Option value='keep_last_assigned'>
+                    {formatAssignStrategyLabel('keep_last_assigned')}
+                  </Option>
+                  <Option value='no_assignee'>
+                    {formatAssignStrategyLabel('no_assignee')}
+                  </Option>
                 </Select>
               </FormControl>
 
@@ -490,7 +578,9 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
                   value={draft.priority}
                   onChange={(_event, value) => {
                     if (value === null || value === undefined) return
-                    setDraft(prev => (prev ? { ...prev, priority: Number(value) } : prev))
+                    setDraft(prev =>
+                      prev ? { ...prev, priority: Number(value) } : prev,
+                    )
                   }}
                 >
                   <Option value={1}>{formatPriorityLabel(1)}</Option>
@@ -507,16 +597,33 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
                   type='date'
                   value={draft.nextDueDate}
                   onChange={event =>
-                    setDraft(prev => (prev ? { ...prev, nextDueDate: event.target.value } : prev))
+                    setDraft(prev =>
+                      prev
+                        ? { ...prev, nextDueDate: event.target.value }
+                        : prev,
+                    )
                   }
                 />
               </FormControl>
             </Stack>
 
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
-              <Chip size='sm' variant='outlined' startDecorator={<GroupOutlined />}>
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 0.75,
+                alignItems: 'center',
+              }}
+            >
+              <Chip
+                size='sm'
+                variant='outlined'
+                startDecorator={<GroupOutlined />}
+              >
                 {draft.assigneeIds.length > 0
-                  ? draft.assigneeIds.map(id => memberNameById.get(id) || `#${id}`).join(', ')
+                  ? draft.assigneeIds
+                      .map(id => memberNameById.get(id) || `#${id}`)
+                      .join(', ')
                   : 'Unassigned'}
               </Chip>
               {draft.labelNames.map(label => (
@@ -534,6 +641,15 @@ const NimiChorePlannerDialog = ({ onClose, open }) => {
             <Divider />
 
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+              <Button
+                variant='plain'
+                color='neutral'
+                disabled={saving}
+                data-testid='nimi-donetick-discard-btn'
+                onClick={handleDiscardDraft}
+              >
+                Discard
+              </Button>
               <Button
                 variant='solid'
                 color='primary'

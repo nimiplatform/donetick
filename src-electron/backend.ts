@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const NIMI_READY_PREFIX = '__NIMI_DONETICK_READY__=';
@@ -171,23 +171,70 @@ export function buildDonetickBackendEnv(options: DonetickBackendEnvOptions): Rec
   };
 }
 
+const diskWriteQueues = new Map<string, Promise<void>>();
+
+export function runSerializedForPath<T>(targetPath: string, task: () => Promise<T>): Promise<T> {
+  const canonicalKey = path.resolve(targetPath);
+  const previous = diskWriteQueues.get(canonicalKey) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  diskWriteQueues.set(canonicalKey, tail);
+  void tail.finally(() => {
+    if (diskWriteQueues.get(canonicalKey) === tail) {
+      diskWriteQueues.delete(canonicalKey);
+    }
+  });
+  return next;
+}
+
+export async function writeFileAtomically(
+  targetPath: string,
+  content: string,
+  mode = 0o600,
+): Promise<void> {
+  await runSerializedForPath(targetPath, async () => {
+    const tempPath = `${targetPath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(tempPath, content, { encoding: 'utf8', mode });
+      await rename(tempPath, targetPath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  });
+}
+
 async function ensurePersistentJwtSecret(dataDir: string): Promise<string> {
   const secretPath = path.join(dataDir, 'jwt.secret');
-  try {
-    const existing = (await readFile(secretPath, 'utf8')).trim();
-    if (/^[0-9a-f]{64,}$/iu.test(existing)) {
-      return existing;
+  return runSerializedForPath(secretPath, async () => {
+    try {
+      const existing = (await readFile(secretPath, 'utf8')).trim();
+      if (/^[0-9a-f]{64,}$/iu.test(existing)) {
+        return existing;
+      }
+    } catch {
+      // Generate a new per-profile JWT secret below.
     }
-  } catch {
-    // Generate a new per-profile JWT secret below.
-  }
-  const generated = randomBytes(32).toString('hex');
-  await writeFile(secretPath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
-  return generated;
+    const generated = randomBytes(32).toString('hex');
+    const tempPath = `${secretPath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(tempPath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
+      await rename(tempPath, secretPath);
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    return generated;
+  });
 }
 
 export class DonetickBackend {
   private child?: ChildProcessWithoutNullStreams;
+  private exitPromise?: Promise<void>;
+  private readyTimeout?: ReturnType<typeof setTimeout>;
   private readonly lifetime = new AbortController();
   private readonly hostKey = randomBytes(32).toString('hex');
   private readonly ready: Promise<number>;
@@ -224,7 +271,7 @@ export class DonetickBackend {
       jwtSecret,
       storageDir,
     });
-    await writeFile(configPath, yamlContent, { encoding: 'utf8', mode: 0o600 });
+    await writeFileAtomically(configPath, yamlContent, 0o600);
     this.lifetime.signal.throwIfAborted();
 
     const binaryPath = this.resolveBinaryPath();
@@ -248,14 +295,33 @@ export class DonetickBackend {
       },
     );
     this.child = child;
+    this.exitPromise = new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve();
+        return;
+      }
+      const finish = () => {
+        child.removeListener('exit', finish);
+        child.removeListener('error', finish);
+        resolve();
+      };
+      child.once('exit', finish);
+      child.once('error', finish);
+    });
     child.stderr.pipe(process.stderr, { end: false });
 
     return new Promise<number>((resolve, reject) => {
       let settled = false;
+      const clearReadyTimer = () => {
+        if (this.readyTimeout) {
+          clearTimeout(this.readyTimeout);
+          this.readyTimeout = undefined;
+        }
+      };
       const fail = (error: Error) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timeout);
+        clearReadyTimer();
         reject(error);
         this.stop();
       };
@@ -263,6 +329,18 @@ export class DonetickBackend {
       const timeout = setTimeout(() => {
         fail(new Error('Donetick companion backend startup timed out after 30s.'));
       }, 30_000);
+      timeout.unref?.();
+      this.readyTimeout = timeout;
+
+      if (this.lifetime.signal.aborted) {
+        fail(new Error('Donetick companion backend stopped during startup.'));
+        return;
+      }
+      this.lifetime.signal.addEventListener(
+        'abort',
+        () => fail(new Error('Donetick companion backend stopped during startup.')),
+        { once: true },
+      );
 
       child.once('error', fail);
       child.once('exit', (code, signal) => {
@@ -280,7 +358,7 @@ export class DonetickBackend {
           const port = parseReadyPortLine(line);
           if (port !== null) {
             settled = true;
-            clearTimeout(timeout);
+            clearReadyTimer();
             resolve(port);
             return;
           }
@@ -337,12 +415,38 @@ export class DonetickBackend {
   }
 
   stop(): void {
+    if (this.readyTimeout) {
+      clearTimeout(this.readyTimeout);
+      this.readyTimeout = undefined;
+    }
     if (this.lifetime.signal.aborted) {
       return;
     }
     this.lifetime.abort();
     if (this.child && !this.child.killed) {
       this.child.kill();
+    }
+  }
+
+  async stopAndWait(timeoutMs = 2000): Promise<void> {
+    this.stop();
+    const waitExit = this.exitPromise;
+    if (!waitExit) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        waitExit,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
 }

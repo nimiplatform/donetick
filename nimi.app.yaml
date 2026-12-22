@@ -2,7 +2,6 @@ schema_version: 2
 manifest_role: submitted-input
 profile: standalone
 app_id: io.github.nimiplatform.donetick
-public_slug: donetick
 carriers:
   - native
 surface_tone: auto

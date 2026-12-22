@@ -754,6 +754,30 @@ export function buildCreateChorePayload(
   };
 }
 
+export interface CommitAcceptedChoreDraftResult<TResponse> {
+  readonly payload: DonetickCreateChorePayload;
+  readonly response: TResponse;
+}
+
+/**
+ * Explicit user-confirmation boundary for AI chore suggestions.
+ * AI generation (`runChorePlannerStream`) strictly returns a preview draft and
+ * must never create or mutate Donetick chores automatically; callers invoke
+ * this helper only after explicit user acceptance.
+ */
+export async function commitAcceptedChoreDraft<TResponse>(
+  draft: ParsedChoreDraft | null,
+  household: Pick<HouseholdContextSnapshot, 'timezone'>,
+  createChore: (payload: DonetickCreateChorePayload) => Promise<TResponse>,
+): Promise<CommitAcceptedChoreDraftResult<TResponse>> {
+  if (!draft || !draft.name.trim()) {
+    throw new Error('Cannot save an empty chore draft.');
+  }
+  const payload = buildCreateChorePayload(draft, household);
+  const response = await createChore(payload);
+  return { payload, response };
+}
+
 export interface RunChorePlannerStreamOptions {
   readonly mode: PlannerMode;
   readonly promptText: string;

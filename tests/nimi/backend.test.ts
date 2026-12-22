@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DonetickBackend,
   NIMI_READY_PREFIX,
@@ -12,8 +12,8 @@ import {
   shouldProxyToBackend,
 } from '../../src-electron/backend.ts';
 import {
-  buildCreateChorePayload,
-  parseChoreDraftFromOutput,
+  commitAcceptedChoreDraft,
+  runChorePlannerStream,
   type HouseholdContextSnapshot,
 } from '../../web/src/nimi/planner.ts';
 
@@ -166,18 +166,25 @@ describe('Donetick Electron companion backend helpers', () => {
       expect(labelsList.map((l) => l.name)).toContain('Home Maintenance');
 
       // Verify starter recurring chores exist and were not duplicated.
-      const starterChoresRes = await backend.proxyRequest(
-        '/api/v1/chores/',
-        '',
-        new Request('http://127.0.0.1:4434/api/v1/chores/', { headers: authHeaders }),
-      );
-      expect(starterChoresRes.status).toBe(200);
-      const starterChoresBody = (await starterChoresRes.json()) as {
-        res: Array<{ id: number; name: string }>;
+      const listChores = async (): Promise<Array<{ id: number; name: string }>> => {
+        const res = await backend.proxyRequest(
+          '/api/v1/chores/',
+          '',
+          new Request('http://127.0.0.1:4434/api/v1/chores/', { headers: authHeaders }),
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { res: Array<{ id: number; name: string }> };
+        return body.res;
       };
-      expect(starterChoresBody.res.length).toBe(4);
+      expect((await listChores()).length).toBe(4);
 
-      // Build an AI chore draft payload and write it into the real Donetick Go SQLite API.
+      const alex = membersBody.res.find((m) => m.username === 'household')!;
+      const jordan = membersBody.res.find((m) => m.username === 'household_partner')!;
+      expect(alex).toBeDefined();
+      expect(jordan).toBeDefined();
+
+      // 1. CRITICAL AI CONFIRMATION BOUNDARY:
+      // Running the AI planner stream MUST NOT auto-create or mutate any chore in SQLite.
       const householdContext: HouseholdContextSnapshot = {
         todayIso: '2026-12-18',
         timezone: 'America/Los_Angeles',
@@ -204,60 +211,234 @@ describe('Donetick Electron companion backend helpers', () => {
           nextDueDate: '2026-12-20',
           isRolling: true,
           points: 25,
-          assigneeIds: membersBody.res.map((m) => m.userId),
+          assigneeIds: [alex.userId, jordan.userId],
           labelNames: ['Home Maintenance'],
           subTasks: ['Shut off supply valve', 'Install new cartridge', 'Flush line'],
         }),
         '```',
       ].join('\n');
 
-      const draft = parseChoreDraftFromOutput(aiOutput, householdContext);
-      expect(draft).not.toBeNull();
-      const createPayload = buildCreateChorePayload(draft!, householdContext);
+      const scopeAbort = new AbortController();
+      const plannerResult = await runChorePlannerStream({
+        mode: 'draft',
+        promptText: 'Replace water filter every 90 days, rotate fairly, high priority',
+        householdContext,
+        requireRuntime: vi.fn().mockResolvedValue({
+          ok: true,
+          scope: {
+            signal: scopeAbort.signal,
+            client: {
+              ai: {
+                text: {
+                  streamTurn: vi.fn().mockResolvedValue({
+                    cancel: vi.fn(),
+                    async *[Symbol.asyncIterator]() {
+                      yield { type: 'delta' as const, text: aiOutput };
+                      yield { type: 'completed' as const };
+                    },
+                  }),
+                },
+              },
+            },
+          },
+        }) as never,
+      });
+      expect(plannerResult.status).toBe('completed');
+      if (plannerResult.status !== 'completed') return;
+      expect(plannerResult.draft).not.toBeNull();
 
-      const createRes = await backend.proxyRequest(
+      // SQLite chore list MUST still contain ONLY the 4 starter chores before explicit acceptance!
+      expect((await listChores()).length).toBe(4);
+
+      // 2. Explicit user acceptance commits the reviewed AI draft to SQLite.
+      const { response: createdAiChore } = await commitAcceptedChoreDraft(
+        plannerResult.draft,
+        householdContext,
+        async (createPayload) => {
+          const createRes = await backend.proxyRequest(
+            '/api/v1/chores/',
+            '',
+            new Request('http://127.0.0.1:4434/api/v1/chores/', {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify(createPayload),
+            }),
+          );
+          expect(createRes.status).toBe(200);
+          return (await createRes.json()) as { res: number };
+        },
+      );
+      expect(createdAiChore.res).toBeGreaterThan(0);
+      expect((await listChores()).length).toBe(5);
+
+      const readChore = async (id: number) => {
+        const res = await backend.proxyRequest(
+          `/api/v1/chores/${id}`,
+          '',
+          new Request(`http://127.0.0.1:4434/api/v1/chores/${id}`, { headers: authHeaders }),
+        );
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as {
+          res: {
+            id: number;
+            name: string;
+            frequencyType: string;
+            frequency: number;
+            assignStrategy: string;
+            assignedTo: number;
+            nextDueDate: string;
+            priority: number;
+            subTasks: Array<{ name: string }>;
+          };
+        };
+        return body.res;
+      };
+
+      const persistedAiChore = await readChore(createdAiChore.res);
+      expect(persistedAiChore.name).toBe('Replace water filter');
+      expect(persistedAiChore.frequencyType).toBe('interval');
+      expect(persistedAiChore.frequency).toBe(90);
+      expect(persistedAiChore.assignStrategy).toBe('least_completed');
+      expect(persistedAiChore.assignedTo).toBe(alex.userId);
+      expect(persistedAiChore.priority).toBe(2);
+      expect(persistedAiChore.subTasks?.length).toBe(3);
+
+      // Complete the AI-accepted 90-day least_completed chore and verify +90d next due date
+      // and fair least_completed rotation once Alex has recorded completion history.
+      const completeAiRes = await backend.proxyRequest(
+        `/api/v1/chores/${createdAiChore.res}/do`,
+        '',
+        new Request(`http://127.0.0.1:4434/api/v1/chores/${createdAiChore.res}/do`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            completedBy: alex.userId,
+            completedTime: '2026-12-20T12:00:00Z',
+          }),
+        }),
+      );
+      expect(completeAiRes.status).toBe(200);
+      const afterAiComplete = await readChore(createdAiChore.res);
+      expect([alex.userId, jordan.userId]).toContain(afterAiComplete.assignedTo);
+      expect(afterAiComplete.nextDueDate.slice(0, 10)).toBe('2027-03-20');
+
+      // With Alex now holding 1 recorded completion vs Jordan's 0, completing as Alex again
+      // must deterministically rotate least_completed to Jordan and advance another 90 days.
+      const completeAiSecondRes = await backend.proxyRequest(
+        `/api/v1/chores/${createdAiChore.res}/do`,
+        '',
+        new Request(`http://127.0.0.1:4434/api/v1/chores/${createdAiChore.res}/do`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            completedBy: alex.userId,
+            completedTime: '2027-03-20T12:00:00Z',
+          }),
+        }),
+      );
+      expect(completeAiSecondRes.status).toBe(200);
+      const afterAiSecondComplete = await readChore(createdAiChore.res);
+      expect(afterAiSecondComplete.assignedTo).toBe(jordan.userId);
+      expect(afterAiSecondComplete.nextDueDate.slice(0, 10)).toBe('2027-06-18');
+
+      // 3. Create a recurring weekly round-robin chore, assign to Alex, complete twice,
+      // and verify full assignee rotation (Alex -> Jordan -> Alex) and exact next due dates (+7d, +14d).
+      const weeklyCreateRes = await backend.proxyRequest(
         '/api/v1/chores/',
         '',
         new Request('http://127.0.0.1:4434/api/v1/chores/', {
           method: 'POST',
           headers: authHeaders,
-          body: JSON.stringify(createPayload),
+          body: JSON.stringify({
+            name: 'Take out compost bins',
+            description: 'Roll green bin to the curb every Sunday morning.',
+            frequencyType: 'weekly',
+            frequency: 1,
+            frequencyMetadata: { timezone: 'UTC' },
+            nextDueDate: '2026-12-20T09:00:00Z',
+            isRolling: false,
+            assignStrategy: 'round_robin',
+            assignedTo: alex.userId,
+            assignees: [{ userId: alex.userId }, { userId: jordan.userId }],
+            isActive: true,
+            isPrivate: false,
+            notification: false,
+            priority: 2,
+            points: 15,
+            labelsV2: [],
+          }),
         }),
       );
-      expect(createRes.status).toBe(200);
-      const createdBody = (await createRes.json()) as { res: number };
-      expect(createdBody.res).toBeGreaterThan(0);
+      expect(weeklyCreateRes.status).toBe(200);
+      const weeklyChoreId = ((await weeklyCreateRes.json()) as { res: number }).res;
+      expect(weeklyChoreId).toBeGreaterThan(0);
 
-      // Verify the newly created chore persists and is readable via GET /api/v1/chores/:id.
-      const getChoreRes = await backend.proxyRequest(
-        `/api/v1/chores/${createdBody.res}`,
+      const initialWeekly = await readChore(weeklyChoreId);
+      expect(initialWeekly.assignedTo).toBe(alex.userId);
+      expect(initialWeekly.nextDueDate.slice(0, 10)).toBe('2026-12-20');
+
+      // First completion by Alex -> rotates to Jordan, next due date moves +7 days to 2026-12-27.
+      const firstDoRes = await backend.proxyRequest(
+        `/api/v1/chores/${weeklyChoreId}/do`,
         '',
-        new Request(`http://127.0.0.1:4434/api/v1/chores/${createdBody.res}`, { headers: authHeaders }),
+        new Request(`http://127.0.0.1:4434/api/v1/chores/${weeklyChoreId}/do`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            completedBy: alex.userId,
+            completedTime: '2026-12-20T10:00:00Z',
+          }),
+        }),
       );
-      expect(getChoreRes.status).toBe(200);
-      const persistedChore = (await getChoreRes.json()) as {
-        res: {
-          id: number;
-          name: string;
-          frequencyType: string;
-          frequency: number;
-          assignStrategy: string;
-          priority: number;
-          subTasks: Array<{ name: string }>;
-        };
+      expect(firstDoRes.status).toBe(200);
+      const afterFirstDo = await readChore(weeklyChoreId);
+      expect(afterFirstDo.assignedTo).toBe(jordan.userId);
+      expect(afterFirstDo.nextDueDate.slice(0, 10)).toBe('2026-12-27');
+
+      // Second completion by Jordan -> rotates back to Alex, next due date moves +7 days to 2027-01-03.
+      const secondDoRes = await backend.proxyRequest(
+        `/api/v1/chores/${weeklyChoreId}/do`,
+        '',
+        new Request(`http://127.0.0.1:4434/api/v1/chores/${weeklyChoreId}/do`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            completedBy: jordan.userId,
+            completedTime: '2026-12-27T10:00:00Z',
+          }),
+        }),
+      );
+      expect(secondDoRes.status).toBe(200);
+      const afterSecondDo = await readChore(weeklyChoreId);
+      expect(afterSecondDo.assignedTo).toBe(alex.userId);
+      expect(afterSecondDo.nextDueDate.slice(0, 10)).toBe('2027-01-03');
+
+      // Verify both completions were persisted in chore history.
+      const historyRes = await backend.proxyRequest(
+        `/api/v1/chores/${weeklyChoreId}/history`,
+        '',
+        new Request(`http://127.0.0.1:4434/api/v1/chores/${weeklyChoreId}/history`, { headers: authHeaders }),
+      );
+      expect(historyRes.status).toBe(200);
+      const historyBody = (await historyRes.json()) as {
+        res: Array<{ userId: number; completedDate: string }>;
       };
-      expect(persistedChore.res.name).toBe('Replace water filter');
-      expect(persistedChore.res.frequencyType).toBe('interval');
-      expect(persistedChore.res.frequency).toBe(90);
-      expect(persistedChore.res.assignStrategy).toBe('least_completed');
-      expect(persistedChore.res.priority).toBe(2);
-      expect(persistedChore.res.subTasks?.length).toBe(3);
+      expect(historyBody.res.length).toBe(2);
 
       // Verify SQLite DB file exists exclusively inside the temp Nimi profile directory.
       expect(existsSync(path.join(tempProfile, 'donetick-data', 'donetick.db'))).toBe(true);
+
+      // Verify clean backend shutdown stops proxying immediately.
+      await backend.stopAndWait();
+      await expect(
+        backend.proxyRequest(
+          '/api/v1/chores/',
+          '',
+          new Request('http://127.0.0.1:4434/api/v1/chores/', { headers: authHeaders }),
+        ),
+      ).rejects.toThrow();
     } finally {
-      backend.stop();
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      await backend.stopAndWait();
       rmSync(tempProfile, { recursive: true, force: true });
     }
   }, 30_000);
