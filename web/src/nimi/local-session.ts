@@ -34,21 +34,21 @@ function resolveBrowserTimezone(): string {
   }
 }
 
-function hasUsableLocalToken(storage: LocalSessionStorage): boolean {
+function readUsableLocalToken(storage: LocalSessionStorage): string | null {
   const token = storage.getItem('token');
   if (!token) {
-    return false;
+    return null;
   }
   const expiry = storage.getItem('token_expiry');
   if (!expiry) {
-    return true;
+    return token;
   }
   const parsed = Date.parse(expiry);
   if (Number.isNaN(parsed)) {
-    return false;
+    return null;
   }
   // Treat tokens expiring within 60 seconds as stale.
-  return Date.now() + 60_000 < parsed;
+  return Date.now() + 60_000 < parsed ? token : null;
 }
 
 function delay(ms: number): Promise<void> {
@@ -70,11 +70,12 @@ export async function ensureLocalHouseholdSession(
     return { ready: false, provisioned: false };
   }
 
-  if (!options.force && hasUsableLocalToken(storage)) {
+  const token = options.force ? null : readUsableLocalToken(storage);
+  if (token) {
     return {
       ready: true,
       provisioned: false,
-      token: storage.getItem('token') || undefined,
+      token,
     };
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ensureLocalHouseholdSession, type LocalSessionStorage } from './local-session.ts';
+import { ensureLocalHouseholdSession, type LocalSessionStorage } from './local-session.js';
 import {
   PLANNER_SLOT_ID,
   buildChoreDraftMessages,
@@ -9,7 +9,7 @@ import {
   parseChoreDraftFromOutput,
   runChorePlannerStream,
   type HouseholdContextSnapshot,
-} from './planner.ts';
+} from './planner.js';
 
 function createMemoryStorage(initial: Record<string, string> = {}): LocalSessionStorage {
   const map = new Map<string, string>(Object.entries(initial));
