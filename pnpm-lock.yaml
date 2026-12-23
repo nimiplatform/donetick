@@ -23,7 +23,7 @@ importers:
         version: 20.3.1
       '@nimiplatform/app-tools':
         specifier: ^0.18.1
-        version: 0.18.1(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+        version: 0.18.3(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       '@nimiplatform/nimi-coding':
         specifier: ^0.7.1
         version: 0.7.1
@@ -300,7 +300,7 @@ importers:
         version: 8.7.1
       '@nimiplatform/app-tools':
         specifier: ^0.18.1
-        version: 0.18.1(vite@5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4))
+        version: 0.18.3(vite@5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4))
       '@tanstack/eslint-plugin-query':
         specifier: ^5.14.6
         version: 5.108.8(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)
@@ -1854,8 +1854,8 @@ packages:
       '@capacitor/core':
         optional: true
 
-  '@nimiplatform/app-tools@0.18.1':
-    resolution: {integrity: sha512-ctdrXAwywxnd8D0UO/Qc0XTEASCptx1egWXpUyYf3VH1KV1j/jN4KE/Y1JPZ9yrlfy8InGFfA4TTpKkr0KlW1w==}
+  '@nimiplatform/app-tools@0.18.3':
+    resolution: {integrity: sha512-uo+7SOsk202PUNh3dWjSyhhhDNpl3hTyC6OYE6m3oRnZtjF2rTIKfmcu5tf+ZFEBctb4sAjkF2//84azQ807zA==}
     engines: {node: '>=24.24.0 <25.0.0'}
     hasBin: true
     peerDependencies:
@@ -8667,7 +8667,7 @@ snapshots:
     transitivePeerDependencies:
       - '@grpc/grpc-js'
 
-  '@nimiplatform/app-tools@0.18.1(vite@5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4))':
+  '@nimiplatform/app-tools@0.18.3(vite@5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4))':
     dependencies:
       '@napi-rs/image': 1.16.1
       pngjs: 7.0.0
@@ -8677,7 +8677,7 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4)
 
-  '@nimiplatform/app-tools@0.18.1(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
+  '@nimiplatform/app-tools@0.18.3(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
     dependencies:
       '@napi-rs/image': 1.16.1
       pngjs: 7.0.0
