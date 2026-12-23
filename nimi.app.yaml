@@ -63,7 +63,7 @@ safety_profile:
         export_visible_marking: not-applicable
         machine_readable_marking: absent
   data_practices:
-    publisher_direct_external_network: false
+    publisher_direct_external_network: true
     telemetry: []
     third_party_account: none
     user_content_sharing: none
