@@ -1,8 +1,6 @@
 name: Scheduled Beta Release
 
 on:
-  schedule:
-    - cron: '0 4  * * *'     # Daily at 04:00 UTC
   workflow_dispatch:         # Allow manual trigger
 
 permissions:
