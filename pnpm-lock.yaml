@@ -22,8 +22,8 @@ importers:
         specifier: ^20.3.0
         version: 20.3.1
       '@nimiplatform/app-tools':
-        specifier: ^0.18.1
-        version: 0.18.3(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+        specifier: ^0.18.4
+        version: 0.18.4(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       '@nimiplatform/nimi-coding':
         specifier: ^0.7.1
         version: 0.7.1
@@ -1856,6 +1856,16 @@ packages:
 
   '@nimiplatform/app-tools@0.18.3':
     resolution: {integrity: sha512-uo+7SOsk202PUNh3dWjSyhhhDNpl3hTyC6OYE6m3oRnZtjF2rTIKfmcu5tf+ZFEBctb4sAjkF2//84azQ807zA==}
+    engines: {node: '>=24.24.0 <25.0.0'}
+    hasBin: true
+    peerDependencies:
+      vite: ~8.1.7 || ~8.2.5 || ^8.3.7
+    peerDependenciesMeta:
+      vite:
+        optional: true
+
+  '@nimiplatform/app-tools@0.18.4':
+    resolution: {integrity: sha512-e0zzD0GRRQrMIWyeMuCh6oFRWtH9GRMSpgbc9SKstMNn1Azz70a1TLAiWb9izQZRKNQz7qKxWyUTCPpudJS9AA==}
     engines: {node: '>=24.24.0 <25.0.0'}
     hasBin: true
     peerDependencies:
@@ -8677,7 +8687,7 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@24.19.5)(lightningcss@1.33.0)(terser@5.51.4)
 
-  '@nimiplatform/app-tools@0.18.3(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
+  '@nimiplatform/app-tools@0.18.4(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
     dependencies:
       '@napi-rs/image': 1.16.1
       pngjs: 7.0.0
