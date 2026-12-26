@@ -9,10 +9,10 @@ access_mode: guest-preview
 locales:
   en:
     display_name: Donetick
-    summary: Local-first household recurring chores, fair family rotation, and home maintenance scheduler with an embedded pure-Go SQLite backend and an on-demand Nimi AI Chore & Maintenance Planner.
+    summary: "Schedule recurring chores, rotate assignments and check completion history. Turn a maintenance reminder into a task draft when you need one."
   zh:
     display_name: Donetick 家庭家务与维护排程
-    summary: 本地优先的家庭周期家务、公平轮班与居家维护排程应用，内置纯 Go 与 SQLite 引擎，并按需提供 Nimi AI 家务与维护规划助手。
+    summary: "设定家务周期，安排家人轮班，查看完成记录。需要时也能把一句维护提醒整理成任务草稿。"
 app_access:
   - runtime.consume
 ai_slots:
@@ -76,3 +76,86 @@ metadata:
   author: Donetick contributors; Nimi adaptation contributors
   homepage_url: https://github.com/nimiplatform/donetick
   support_url: https://github.com/nimiplatform/donetick/issues
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: lifestyle
+    secondary_genres: []
+    tag_ids:
+      - family
+      - local-first
+    brand:
+      accent_color: "#087F85"
+      surface_tone: light
+    locales:
+      en:
+        tagline: Know what’s due and whose turn it is
+        highlights:
+          - id: repeat
+            title: Keep track of recurring chores
+            description: Give each task a schedule. Check what’s overdue or due today and mark work complete as you go.
+            showcase_id: chores
+          - id: rotate
+            title: Share the work
+            description: Rotate chores in turn or assign the next task to someone with fewer completions. Review the history together.
+            showcase_id: schedule
+          - id: draft
+            title: Review a plan before saving
+            description: Open AI Planner to draft a task such as replacing a filter every three months. Check the next due date and rotation before adding it.
+      zh:
+        tagline: 家务什么时候做，这次轮到谁
+        highlights:
+          - id: repeat
+            title: 把家务设为周期任务
+            description: 为每项家务设定周期，先看逾期和今天到期的事项，做完就勾选。
+            showcase_id: chores
+          - id: rotate
+            title: 和家人轮流做
+            description: 可以按顺序轮班，也能优先分给完成次数较少的人。完成记录方便全家一起回顾。
+            showcase_id: schedule
+          - id: draft
+            title: 先看计划，再保存
+            description: 在 AI Planner 里输入“每三个月换一次滤芯”，核对草稿中的下次到期日和轮班方式后再添加。
+    media:
+      capsule_wide:
+        default: assets/storefront/capsule.png
+        alt:
+          en: Donetick name beside a smiling clipboard with a check mark
+          zh: Donetick 名称与带勾号的笑脸写字板
+      hero_banner:
+        default: assets/storefront/hero.png
+        alt:
+          en: The Donetick clipboard and colorful arcs on a pale mint background
+          zh: 浅薄荷色背景上的 Donetick 写字板和彩色弧线
+        focal_point:
+          x: 0.74
+          y: 0.5
+      showcase:
+        - id: chores
+          kind: poster
+          target_carrier: desktop
+          is_fictional_sample: true
+          default: assets/storefront/chores.png
+          title:
+            en: Compare household assignments
+            zh: 看看每个人分到哪些家务
+          caption:
+            en: The four starter chores range from daily cleaning to a filter check every 60 days. Alex and Jordan each have two tasks.
+            zh: 四项示例家务中，既有每天的清洁，也有每 60 天一次的滤网检查。Alex 和 Jordan 各负责两项。
+          alt:
+            en: Four recurring chores grouped by due date, with an assignment chart and calendar on the right
+            zh: 四项周期家务按到期时间分组，右侧是按成员统计的任务数和日历
+        - id: schedule
+          kind: poster
+          target_carrier: desktop
+          is_fictional_sample: true
+          default: assets/storefront/schedule.png
+          title:
+            en: Check a weekly chore
+            zh: 查看每周家务安排
+          caption:
+            en: Open the weekly trash and recycling task to check the due date, see whose turn it is and read the instructions.
+            zh: 打开每周的垃圾清运和回收任务，核对到期日、负责人和具体步骤。
+          alt:
+            en: The weekly trash and recycling task shows Alex as assignee, a due date, a description and a link to the task history
+            zh: 每周垃圾清运和回收任务的负责人是 Alex，旁边列出到期日、任务说明和历史记录入口
